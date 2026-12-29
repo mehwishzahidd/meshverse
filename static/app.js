@@ -36,9 +36,12 @@ const put = (bag, k, v) => { if (v) db[bag][k] = v; else delete db[bag][k]; save
 for (const c of courses) {
   for (const u of c.units) { u.course = c; u.keys = u.lessons.map(l => `${c.id}/${u.id}/${l.id}`); }
   c.pages = c.units.flatMap(u => u.lessons.map((l, i) => ({c, u, l, k: u.keys[i]})));
+  c.ticks = [...new Set(c.units.flatMap(u => u.ticks || []))].filter(k => k.includes("/item:"));
   c.problems = c.practice ? [...new Set(c.practice.phases.flatMap(p => p.groups.flatMap(g => g.problems.map(q => q.id))))] : [];
 }
 const unitDone = u => u.keys.filter(k => db.done[k]).length;
+// Some units count ticked items instead of finished pages.
+const gauge = u => u.ticks ? [u.ticks.filter(k => db.checks[k]).length, u.ticks.length] : [unitDone(u), u.lessons.length];
 const courseDone = c => c.pages.filter(p => db.done[p.k]).length;
 const nextIn = c => c.pages.find(p => p.k === db.last[c.id] && !db.done[p.k]) || c.pages.find(p => !db.done[p.k]);
 
@@ -94,7 +97,7 @@ function coursePage(c, tab) {
   <main id="main">${crumbs(["Courses", ""], [c.title])}<h1>${c.title}</h1><p class="lead">${c.blurb}</p>${resume(c)}${tabs.length > 1 ? tabbar(tabs) : ""}
   ${ref ? `<div class="reflist">${c.guides.map(g => `<a href="#/c/${c.id}/guides/${g.id}"><b>${g.title}</b><span>${g.line}</span></a>`).join("")}</div>`
     : track.phases.map((p, i) => `<section id="phase-${i}" class="h${p.h}"><div class="sec"><h2>${p.title}</h2><i></i><small>${plural(p.units.length, (unitOf(c, p.units[0]).kind || "guide").toLowerCase())}</small></div>${p.line ? `<p class="sub">${p.line}</p>` : ""}
-  ${track.style === "rows" ? `<ol class="weeks">${p.units.map(id => { const u = unitOf(c, id), n = unitDone(u), of = u.lessons.length; return `<li><a href="#/c/${c.id}/${u.id}"><span class="n">${n === of ? icon("check") : u.label}</span><span class="t"><b>${u.title}</b>${u.gate ? '<span class="tag gate">Checkpoint</span>' : ""}</span>${bar(n, of, u.title)}<small>${n}/${of}</small></a></li>`; }).join("")}</ol>`
+  ${track.style === "rows" ? `<ol class="weeks">${p.units.map(id => { const u = unitOf(c, id), [n, of] = gauge(u); return `<li><a href="#/c/${c.id}/${u.id}"><span class="n">${unitDone(u) === u.lessons.length ? icon("check") : u.label}</span><span class="t"><b>${u.title}</b>${u.gate ? '<span class="tag gate">Checkpoint</span>' : ""}</span>${bar(n, of, u.title)}<small>${n}/${of}</small></a></li>`; }).join("")}</ol>`
     : `<div class="grid">${p.units.map(id => unitOf(c, id)).map(u => { const n = unitDone(u), of = u.lessons.length; return `<a class="course" href="#/c/${c.id}/${u.id}"><div class="cover">${u.label ? `<span class="num">${u.label}</span>` : ""}${artFor(u.art)}</div>
   <div class="body"><h3>${u.title}</h3><p>${u.blurb}</p><div class="meta"><span>${icon("clock")}${u.kind ? u.time : spell(u.lessons.reduce((a, l) => a + l.min, 0))}</span>${u.lessons.some(l => l.kind === "code") ? '<span class="live">Runs here</span>' : ""}<span class="count">${n === of ? "Complete" : `${n}/${of}`}</span></div>${n ? bar(n, of, u.title) : ""}</div></a>`; }).join("")}</div>`}</section>`).join("")}</main></div>`;
 }
@@ -122,9 +125,9 @@ async function lesson(c, uid, lid, live) {
   if (l.kind === "code") runner({...l, ...data}, k); else if (l.kind === "exercises") grader({...l, ...data}, k, u);
 }
 function paintDone(u) {
-  const n = unitDone(u), of = u.lessons.length;
-  $("#tally").textContent = `${n} / ${of}`;
-  $("#tallybar").innerHTML = bar(n, of, "Pages done");
+  const [a, b] = gauge(u);
+  $("#tally").textContent = `${a} / ${b}`;
+  $("#tallybar").innerHTML = bar(a, b, u.ticks ? "Items done" : "Pages done");
   $$("[data-page]").forEach((a, i) => { $(".n", a).innerHTML = db.done[a.dataset.page] ? icon("check") : i; a.classList.toggle("ok", !!db.done[a.dataset.page]); });
   paintMark();
 }
@@ -287,10 +290,10 @@ function glossaryPage(mode) {
 function progressPage() {
   title("Progress");
   const stat = (t, a, b) => `<div><span>${t}</span><b>${a}<small> / ${b}</small></b>${bar(a, b, t)}</div>`;
-  const row = u => `<li><a href="#/c/${u.course.id}/${u.id}"><span>${u.kind ? u.label : ""}</span><b>${u.title}</b>${bar(unitDone(u), u.lessons.length, u.title)}<small>${unitDone(u)}/${u.lessons.length}</small></a></li>`;
+  const row = u => `<li><a href="#/c/${u.course.id}/${u.id}"><span>${u.kind ? u.label : ""}</span><b>${u.title}</b>${bar(...gauge(u), u.title)}<small>${gauge(u).join("/")}</small></a></li>`;
   app.innerHTML = `<div class="shell solo narrow"><main id="main"><h1>Progress</h1><p class="lead">Saved in this browser. Download a copy to back it up or move it to another computer.</p>
   <div class="row"><button class="btn" data-act="export">Download progress</button><label class="btn">Load a copy<input type="file" accept="application/json,.json" hidden id="load"></label><span id="msg" role="status"></span></div>
-  ${courses.map(c => `<section class="h${c.h}"><h2><a href="#/c/${c.id}">${c.title}</a></h2><div class="stats">${stat("Pages", courseDone(c), c.pages.length)}${c.problems.length ? stat("Problems", c.problems.filter(i => db.lc[i]).length, c.problems.length) : ""}${c.projects.length ? stat("Projects", c.projects.filter(p => db.done[`${c.id}/project/${p.id}`]).length, c.projects.length) : ""}</div>
+  ${courses.map(c => `<section class="h${c.h}"><h2><a href="#/c/${c.id}">${c.title}</a></h2><div class="stats">${stat("Pages", courseDone(c), c.pages.length)}${c.ticks.length ? stat("Items", c.ticks.filter(k => db.checks[k]).length, c.ticks.length) : ""}${c.problems.length ? stat("Problems", c.problems.filter(i => db.lc[i]).length, c.problems.length) : ""}${c.projects.length ? stat("Projects", c.projects.filter(p => db.done[`${c.id}/project/${p.id}`]).length, c.projects.length) : ""}</div>
   ${c.tracks.map(t => `<details class="fold"><summary>${t.title}</summary><ul class="ladder">${t.phases.flatMap(p => p.units).map(id => row(unitOf(c, id))).join("")}</ul></details>`).join("")}${c.progress.length ? `<details class="fold"><summary>Milestones and habits</summary><div class="prose">${c.progress.map(x => `<h3>${x.title}</h3>${x.html}`).join("")}</div></details>` : ""}</section>`).join("")}</main></div>`;
   $("#load").onchange = async e => {
     try {
@@ -354,8 +357,13 @@ async function diagram(code) { // only a few pages have one, so the library load
     const box = document.createElement("div"); box.className = "diagram"; box.innerHTML = svg; code.parentElement.replaceWith(box);
   } catch (e) { /* offline: the source text stays */ }
 }
+function autoDone(b) { // ticking the last item on a list completes its page; unticking reopens it
+  const list = b.closest("[data-auto]"), k = $(".mark")?.dataset.done;
+  if (!list || !k) return;
+  put("done", k, $$("[data-k]", list).every(x => x.checked) ? 1 : 0); paintDone(unitNow);
+}
 function dress(root) {
-  $$("[data-k]", root).forEach(b => { b.checked = !!db.checks[b.dataset.k]; b.onchange = () => { put("checks", b.dataset.k, b.checked ? 1 : 0); }; });
+  $$("[data-k]", root).forEach(b => { b.checked = !!db.checks[b.dataset.k]; b.onchange = () => { put("checks", b.dataset.k, b.checked ? 1 : 0); autoDone(b); }; });
   $$("pre code[class^=language-]", root).forEach(c => { const lang = c.className.slice(9); if (lang === "mermaid") diagram(c); else c.innerHTML = highlight(c.textContent, lang); });
   const toc = $("#toc"), hs = $$(".prose h2[id], .prose h3[id]", app).filter(h => !h.closest("details"));
   if (toc && hs.length > 2) toc.innerHTML = `<h2>On this page</h2>${(hs.length > 40 ? hs.filter(h => h.tagName === "H2") : hs).map(h => `<a class="${h.tagName}" href="#" data-jump="${esc(h.id)}">${esc(h.textContent)}</a>`).join("")}`;

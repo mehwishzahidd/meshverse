@@ -16,10 +16,12 @@ python3 -m http.server 4173 -d dist  # open http://localhost:4173
 
 | Course | Content comes from | Builder |
 |---|---|---|
+| A2Z Interview Plan | `data/a2z.json` (names and links from takeUforward's A2Z sheet) | `builder/a2z.py` |
 | Infrastructure & ML Inference | `mehwishzahidd/Zero-to-Hero` | `builder/infra.py` |
 | SDE Roadmap | `mehwishzahidd/swe-roadmap-2026` | `builder/sde.py` |
 
 Edit a course in its own repo, push, then run `./publish.sh` here to update the live site. Files in `repos/` are copies.
+To move items between weeks in the A2Z plan, change `WEEKS` in `builder/a2z.py`; ticks are kept.
 
 ## Add a course
 

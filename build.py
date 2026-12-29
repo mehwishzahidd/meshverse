@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from builder.a2z import A2ZCourse
 from builder.core import NotesCourse, plain
 from builder.infra import InfraCourse
 from builder.sde import SdeCourse
@@ -58,7 +59,7 @@ def search_rows(course):
 
 
 def main():
-    courses = [cls(cid, fetch(cid, url, "--pull" in sys.argv), url) for cid, cls, url in REPOS]
+    courses = [A2ZCourse("a2z", HERE / "data")] + [cls(cid, fetch(cid, url, "--pull" in sys.argv), url) for cid, cls, url in REPOS]
     own = HERE / "my-courses"
     courses += [NotesCourse(p.name, p) for p in sorted(own.iterdir()) if p.is_dir()] if own.exists() else []
     glossary = []
